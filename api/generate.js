@@ -69,36 +69,39 @@ module.exports = async function handler(req, res) {
       "This is universal storyboard JSON, not a claim that the target platform accepts this JSON directly. Avoid vague filler."
     ].join("\n");
 
-    const parts = [{ text: prompt }];
+    const input = [{ type: "text", text: prompt }];
     for (const ref of refs) {
       if (!ref || typeof ref.value !== "string" || ref.kind !== "data") continue;
       const match = ref.value.match(/^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/=]+)$/i);
       if (!match || ref.value.length > 550000) continue;
-      parts.push({
-        inlineData: {
-          mimeType: "image/" + match[1].toLowerCase(),
-          data: match[2]
-        }
+      input.push({
+        type: "image",
+        mime_type: "image/" + match[1].toLowerCase(),
+        data: match[2]
       });
     }
 
-    const model = process.env.GEMINI_MODEL || "gemini-2.5-flash";
-    const endpoint = "https://generativelanguage.googleapis.com/v1beta/models/" +
-      encodeURIComponent(model) + ":generateContent";
+    const model = process.env.GEMINI_MODEL || "gemini-3.5-flash-lite";
+    const endpoint = "https://generativelanguage.googleapis.com/v1beta/interactions";
 
     const upstream = await fetch(endpoint, {
       method: "POST",
       headers: {
         "x-goog-api-key": process.env.GEMINI_API_KEY,
-        "Content-Type": "application/json"
+        "Content-Type": "application/json",
+        "Api-Revision": "2026-05-20"
       },
       body: JSON.stringify({
-        contents: [{ role: "user", parts }],
-        generationConfig: {
-          responseMimeType: "application/json",
-          responseSchema: schema,
+        model,
+        input,
+        response_format: {
+          type: "text",
+          mime_type: "application/json",
+          schema
+        },
+        generation_config: {
           temperature: 0.8,
-          maxOutputTokens: 9000
+          max_output_tokens: 9000
         }
       })
     });
@@ -109,18 +112,24 @@ module.exports = async function handler(req, res) {
       return send(res, 502, { error: message || "Gemini request failed. Check the API key, model availability and API quota." });
     }
 
-    const output = (payload.candidates || [])
-      .flatMap(candidate => candidate.content && candidate.content.parts ? candidate.content.parts : [])
-      .filter(part => typeof part.text === "string")
-      .map(part => part.text)
-      .join("\n");
+    const output = typeof payload.output_text === "string"
+      ? payload.output_text
+      : (payload.steps || [])
+          .filter(step => step.type === "model_output")
+          .flatMap(step => step.content || [])
+          .filter(item => typeof item.text === "string")
+          .map(item => item.text)
+          .join("\\n");
 
     if (!output) {
-      const reason = payload.promptFeedback && payload.promptFeedback.blockReason;
-      return send(res, 502, { error: reason ? "Gemini blocked this request: " + reason : "Gemini returned an empty response. Please try again." });
+      return send(res, 502, { error: "Gemini returned no text output. Please try again." });
     }
 
-    return send(res, 200, JSON.parse(output));
+    try {
+      return send(res, 200, JSON.parse(output));
+    } catch (parseError) {
+      return send(res, 502, { error: "Gemini returned an invalid storyboard format. Please try again." });
+    }
   } catch (error) {
     return send(res, 500, { error: "Unexpected server error. Please try again." });
   }
