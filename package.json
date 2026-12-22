@@ -1,0 +1,9 @@
+{
+  "name": "universe-ai-studio",
+  "version": "1.0.0",
+  "private": true,
+  "description": "AI-powered creative workspace for storyboards, prompts and structured JSON.",
+  "scripts": {
+    "start": "vercel dev"
+  }
+}
