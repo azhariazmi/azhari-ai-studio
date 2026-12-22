@@ -1,30 +1,30 @@
 const schema = {
-  type: "OBJECT",
+  type: "object",
   properties: {
-    project_title: { type: "STRING" },
-    creative_summary: { type: "STRING" },
-    aspect_ratio: { type: "STRING" },
-    visual_style: { type: "STRING" },
-    target_platform: { type: "STRING" },
+    project_title: { type: "string" },
+    creative_summary: { type: "string" },
+    aspect_ratio: { type: "string" },
+    visual_style: { type: "string" },
+    target_platform: { type: "string" },
     scenes: {
-      type: "ARRAY",
+      type: "array",
       items: {
-        type: "OBJECT",
+        type: "object",
         properties: {
-          scene_number: { type: "INTEGER" },
-          title: { type: "STRING" },
-          duration: { type: "STRING" },
-          camera: { type: "STRING" },
-          text_prompt: { type: "STRING" },
-          visual_prompt: { type: "STRING" },
-          negative_prompt: { type: "STRING" },
-          continuity_notes: { type: "STRING" }
+          scene_number: { type: "integer" },
+          title: { type: "string" },
+          duration: { type: "string" },
+          camera: { type: "string" },
+          text_prompt: { type: "string" },
+          visual_prompt: { type: "string" },
+          negative_prompt: { type: "string" },
+          continuity_notes: { type: "string" }
         },
         required: ["scene_number", "title", "duration", "camera", "text_prompt", "visual_prompt", "negative_prompt", "continuity_notes"]
       }
     },
-    description: { type: "STRING" },
-    hashtags: { type: "ARRAY", items: { type: "STRING" } }
+    description: { type: "string" },
+    hashtags: { type: "array", items: { type: "string" } }
   },
   required: ["project_title", "creative_summary", "aspect_ratio", "visual_style", "target_platform", "scenes", "description", "hashtags"]
 };
@@ -119,7 +119,7 @@ module.exports = async function handler(req, res) {
           .flatMap(step => step.content || [])
           .filter(item => typeof item.text === "string")
           .map(item => item.text)
-          .join("\\n");
+          .join("\n");
 
     if (!output) {
       return send(res, 502, { error: "Gemini returned no text output. Please try again." });
