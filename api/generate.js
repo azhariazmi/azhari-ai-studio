@@ -82,14 +82,16 @@ module.exports = async function handler(req, res) {
     }
 
     const endpoint = "https://generativelanguage.googleapis.com/v1beta/interactions";
-    const preferred = process.env.GEMINI_MODEL || "gemini-3.8-flash";
+    const configuredModels = String(process.env.GEMINI_MODELS || "").split(",").map(model => model.trim()).filter(Boolean);
     const models = [...new Set([
-      preferred,
+      ...configuredModels,
+      process.env.GEMINI_MODEL || "",
       "gemini-3.8-flash",
       "gemini-3.6-flash",
+      "gemini-3.5-flash",
       "gemini-3.5-flash-lite",
       "gemini-3.1-flash-lite"
-    ])];
+    ].filter(Boolean))];
 
     let lastError = "Gemini could not complete the request.";
     for (const model of models) {
@@ -105,9 +107,12 @@ module.exports = async function handler(req, res) {
             type: "user_input",
             content
           }],
-          response_format: schema,
+          response_format: [{
+            type: "text",
+            mime_type: "application/json",
+            schema
+          }],
           generation_config: {
-            temperature: 0.8,
             max_output_tokens: 9000
           },
           store: false
