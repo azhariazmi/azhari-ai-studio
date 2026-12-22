@@ -69,67 +69,89 @@ module.exports = async function handler(req, res) {
       "This is universal storyboard JSON, not a claim that the target platform accepts this JSON directly. Avoid vague filler."
     ].join("\n");
 
-    const input = [{ type: "text", text: prompt }];
+    const content = [{ type: "text", text: prompt }];
     for (const ref of refs) {
       if (!ref || typeof ref.value !== "string" || ref.kind !== "data") continue;
-      const match = ref.value.match(/^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/=]+)$/i);
+      const match = ref.value.match(/^data:image\\/(png|jpeg|webp);base64,([A-Za-z0-9+/=]+)$/i);
       if (!match || ref.value.length > 550000) continue;
-      input.push({
+      content.push({
         type: "image",
         mime_type: "image/" + match[1].toLowerCase(),
         data: match[2]
       });
     }
 
-    const model = process.env.GEMINI_MODEL || "gemini-3.5-flash-lite";
     const endpoint = "https://generativelanguage.googleapis.com/v1beta/interactions";
+    const preferred = process.env.GEMINI_MODEL || "gemini-3.8-flash";
+    const models = [...new Set([
+      preferred,
+      "gemini-3.8-flash",
+      "gemini-3.6-flash",
+      "gemini-3.5-flash-lite",
+      "gemini-3.1-flash-lite"
+    ])];
 
-    const upstream = await fetch(endpoint, {
-      method: "POST",
-      headers: {
-        "x-goog-api-key": process.env.GEMINI_API_KEY,
-        "Content-Type": "application/json",
-        "Api-Revision": "2026-05-20"
-      },
-      body: JSON.stringify({
-        model,
-        input,
-        response_format: {
-          type: "text",
-          mime_type: "application/json",
-          schema
+    let lastError = "Gemini could not complete the request.";
+    for (const model of models) {
+      const upstream = await fetch(endpoint, {
+        method: "POST",
+        headers: {
+          "x-goog-api-key": process.env.GEMINI_API_KEY,
+          "Content-Type": "application/json"
         },
-        generation_config: {
-          temperature: 0.8,
-          max_output_tokens: 9000
-        }
-      })
+        body: JSON.stringify({
+          model,
+          input: [{
+            type: "user_input",
+            content
+          }],
+          response_format: schema,
+          generation_config: {
+            temperature: 0.8,
+            max_output_tokens: 9000
+          },
+          store: false
+        })
+      });
+
+      const payload = await upstream.json().catch(() => ({}));
+      if (!upstream.ok) {
+        const message = payload && payload.error && payload.error.message
+          ? payload.error.message
+          : "Gemini request failed with HTTP " + upstream.status + ".";
+        lastError = message;
+
+        const retryable = [408, 429, 500, 502, 503, 504].includes(upstream.status);
+        const modelUnavailable = [400, 404].includes(upstream.status) &&
+          /model.*(not found|unavailable|not supported|does not exist)|not available to new users/i.test(message);
+        if (retryable || modelUnavailable) continue;
+        return send(res, 502, { error: message });
+      }
+
+      const output = typeof payload.output_text === "string"
+        ? payload.output_text
+        : (payload.steps || [])
+            .filter(step => step.type === "model_output")
+            .flatMap(step => step.content || [])
+            .filter(item => typeof item.text === "string")
+            .map(item => item.text)
+            .join("\\n");
+
+      if (!output) {
+        lastError = "Gemini model " + model + " returned no text output.";
+        continue;
+      }
+
+      try {
+        return send(res, 200, JSON.parse(output));
+      } catch (parseError) {
+        lastError = "Gemini model " + model + " returned invalid storyboard JSON.";
+      }
+    }
+
+    return send(res, 502, {
+      error: "All configured Gemini models are currently unavailable or busy. Please try again shortly. Last response: " + lastError
     });
-
-    const payload = await upstream.json();
-    if (!upstream.ok) {
-      const message = payload && payload.error && payload.error.message;
-      return send(res, 502, { error: message || "Gemini request failed. Check the API key, model availability and API quota." });
-    }
-
-    const output = typeof payload.output_text === "string"
-      ? payload.output_text
-      : (payload.steps || [])
-          .filter(step => step.type === "model_output")
-          .flatMap(step => step.content || [])
-          .filter(item => typeof item.text === "string")
-          .map(item => item.text)
-          .join("\n");
-
-    if (!output) {
-      return send(res, 502, { error: "Gemini returned no text output. Please try again." });
-    }
-
-    try {
-      return send(res, 200, JSON.parse(output));
-    } catch (parseError) {
-      return send(res, 502, { error: "Gemini returned an invalid storyboard format. Please try again." });
-    }
   } catch (error) {
     return send(res, 500, { error: "Unexpected server error. Please try again." });
   }
