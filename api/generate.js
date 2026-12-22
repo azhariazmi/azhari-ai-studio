@@ -72,7 +72,7 @@ module.exports = async function handler(req, res) {
     const content = [{ type: "text", text: prompt }];
     for (const ref of refs) {
       if (!ref || typeof ref.value !== "string" || ref.kind !== "data") continue;
-      const match = ref.value.match(/^data:image\\/(png|jpeg|webp);base64,([A-Za-z0-9+/=]+)$/i);
+      const match = ref.value.match(/^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/=]+)$/i);
       if (!match || ref.value.length > 550000) continue;
       content.push({
         type: "image",
